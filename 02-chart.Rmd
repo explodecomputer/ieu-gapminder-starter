@@ -1,0 +1,139 @@
+---
+title: "Health and wealth across countries"
+subtitle: "IEU practical · Interactive chart"
+output:
+  html_document:
+    self_contained: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(plotly)
+source("R/data.R")
+
+tables <- read_sources()
+panel <- join_sources(tables)
+
+# Four-region grouping shipped in the GDP workbook (sheet "group_mapping",
+# columns geo / name / four_regions, header on row 3).
+read_regions <- function(directory = "data") {
+  w <- workbooks$file[workbooks$indicator == "gdp_pc"]
+  raw <- readxl::read_excel(file.path(directory, w), sheet = "group_mapping",
+                            range = readxl::cell_limits(c(3, 1), c(NA, 3)))
+  x <- as.data.frame(raw)
+  x <- x[!is.na(x$geo) & !is.na(x$four_regions), c("geo", "four_regions")]
+  names(x) <- c("geo", "region")
+  x$region <- tools::toTitleCase(x$region)
+  x
+}
+regions <- read_regions()
+
+last_year <- 2019  # historical analysis stops here (see 01-data.Rmd)
+chart <- panel[panel$year <= last_year &
+                 is.finite(panel$life_exp) & is.finite(panel$gdp_pc) &
+                 is.finite(panel$population), ]
+chart <- merge(chart, regions, by = "geo")
+chart <- chart[order(chart$year, -chart$population), ]  # big bubbles drawn first
+chart$year <- as.integer(chart$year)
+
+chart$hover <- sprintf(
+  "<b>%s</b> (%s)<br>%d<br>Life expectancy: %.1f years<br>GDP per capita: $%s<br>Population: %s",
+  chart$name, chart$region, chart$year, chart$life_exp,
+  formatC(chart$gdp_pc, format = "d", big.mark = ","),
+  ifelse(chart$population >= 1e6,
+         sprintf("%.1f million", chart$population / 1e6),
+         formatC(chart$population, format = "d", big.mark = ",")))
+
+dropped <- setdiff(unique(panel$geo[panel$year <= last_year]), regions$geo)
+
+ink <- "#191919"; ink2 <- "#666666"; grid <- "#e6e6e6"
+blue <- "#257de0"; context <- "#cfcfcf"
+
+x_axis <- list(title = "GDP per capita (constant 2017 int. $, PPP, log scale)",
+               type = "log", range = log10(c(200, 150000)),
+               tickvals = c(300, 1000, 3000, 10000, 30000, 100000),
+               ticktext = c("300", "1k", "3k", "10k", "30k", "100k"),
+               gridcolor = grid, zeroline = FALSE, color = ink2)
+y_axis <- list(title = "Life expectancy (years)", range = c(10, 90),
+               gridcolor = grid, zeroline = FALSE, color = ink2)
+font <- list(family = "system-ui, -apple-system, Segoe UI, sans-serif", color = ink)
+# Bubble area proportional to population (Plotly sizemode "area"):
+# sizeref = 2 * max(size) / (max diameter in px)^2
+bubble <- function(max_px) 2 * max(chart$population) / max_px^2
+
+animate <- function(p) {
+  p |>
+    animation_opts(frame = 250, transition = 200, redraw = FALSE) |>
+    animation_slider(currentvalue = list(prefix = "Year ", font = list(color = ink, size = 16))) |>
+    animation_button(label = "Play") |>
+    config(displaylogo = FALSE,
+           modeBarButtonsToRemove = c("lasso2d", "select2d", "autoScale2d"))
+}
+```
+
+Each bubble is a country. Its horizontal position shows GDP per capita and its vertical position shows life expectancy. The bubble's **area** is proportional to population. GDP is on a log scale, so each gridline step is a multiplicative change in income. Use the slider to compare years from `r min(chart$year)` to `r last_year`, or press **Play** to animate the change. Hover over a bubble to see the country's values.
+
+## All countries
+
+```{r all-countries, fig.width=9.5, fig.height=6.5}
+plot_ly(chart, x = ~gdp_pc, y = ~life_exp,
+        frame = ~year, ids = ~geo, text = ~hover, hoverinfo = "text",
+        type = "scatter", mode = "markers",
+        marker = list(size = ~population, sizemode = "area", sizeref = bubble(70),
+                      sizemin = 2, color = blue, opacity = 0.7,
+                      line = list(width = 1, color = "#ffffff"))) |>
+  layout(xaxis = x_axis, yaxis = y_axis, font = font, showlegend = FALSE,
+         plot_bgcolor = "#ffffff", paper_bgcolor = "#ffffff",
+         margin = list(t = 20)) |>
+  animate()
+```
+
+## By region
+
+Each panel highlights one of Gapminder's four regions in blue. All other countries are shown in grey behind them for comparison. All four panels use the same axes and bubble scale. To keep the page small, this view steps through every fifth year plus 2019.
+
+```{r by-region, fig.width=9.5, fig.height=8.5}
+region_levels <- sort(unique(chart$region))
+ref <- bubble(40)
+sub <- chart[chart$year %% 5 == 0 | chart$year == last_year, ]
+
+region_panel <- function(r) {
+  hi <- sub[sub$region == r, ]
+  p <- plot_ly(sub, x = ~gdp_pc, y = ~life_exp, frame = ~year, ids = ~geo,
+               type = "scatter", mode = "markers", hoverinfo = "skip",
+               marker = list(size = ~population, sizemode = "area", sizeref = ref,
+                             sizemin = 1.5, color = context, opacity = 0.5,
+                             line = list(width = 0))) |>
+    add_trace(data = hi, x = ~gdp_pc, y = ~life_exp, frame = ~year, ids = ~geo,
+              text = ~hover, hoverinfo = "text",
+              marker = list(size = ~population, sizemode = "area", sizeref = ref,
+                            sizemin = 2, color = blue, opacity = 0.8,
+                            line = list(width = 1, color = "#ffffff"))) |>
+    layout(annotations = list(text = paste0("<b>", r, "</b>"), x = 0.02, y = 0.98,
+                              xref = "paper", yref = "paper", xanchor = "left",
+                              yanchor = "top", showarrow = FALSE,
+                              font = list(size = 14, color = ink)),
+           xaxis = modifyList(x_axis, list(title = "")),
+           yaxis = modifyList(y_axis, list(title = "")))
+  p
+}
+
+panels <- lapply(region_levels, region_panel)
+subplot(panels, nrows = 2, shareX = TRUE, shareY = TRUE,
+        margin = c(0.02, 0.02, 0.04, 0.04)) |>
+  layout(font = font, showlegend = FALSE, margin = list(t = 20, l = 70, b = 70),
+         plot_bgcolor = "#ffffff", paper_bgcolor = "#ffffff") |>
+  add_annotations(text = x_axis$title, x = 0.5, y = -0.07, xref = "paper",
+                  yref = "paper", xanchor = "center", yanchor = "top",
+                  showarrow = FALSE, font = list(color = ink2)) |>
+  add_annotations(text = y_axis$title, x = -0.07, y = 0.5, xref = "paper",
+                  yref = "paper", textangle = -90, xanchor = "center",
+                  yanchor = "middle", showarrow = FALSE, font = list(color = ink2)) |>
+  animate()
+```
+
+## Notes on the data
+
+- Data are from the country sheets of Gapminder life expectancy v14, GDP per capita v30 and population v7, joined on geography code and year. A country appears in a year only if all three values are present. That leaves `r format(nrow(chart), big.mark = ",")` country-years for `r length(unique(chart$geo))` countries.
+- Regions come from the `group_mapping` sheet of the GDP workbook. `r if (length(dropped)) paste0(length(dropped), " geographies have no region there and are left out: ", paste(sort(dropped), collapse = ", "), ".") else "Every country in the joined data has a region there, so none are left out."`
+- Values before about 1950 are largely Gapminder model estimates and interpolations. Treat small year-to-year changes in that period with caution.

@@ -1,0 +1,51 @@
+---
+title: "What is in the Gapminder workbooks?"
+subtitle: "IEU practical · Data inventory"
+output:
+  html_document:
+    css: report.css
+---
+
+
+```{r setup, include=FALSE}
+source("R/data.R")
+tables <- read_sources()
+panel <- join_sources(tables)
+inventory <- source_inventory(tables)
+```
+
+## One row represents a geography in a year
+
+The three releases use the same country-level sheet, **data-for-countries-etc-by-year**. We match the geography code and year together. The workbooks also contain world and regional totals on separate sheets. Including those totals would count some populations twice.
+
+```{r releases, echo=FALSE}
+knitr::kable(workbooks[c("file","column","units")], col.names=c("Local release","Selected column","Unit"))
+knitr::kable(inventory, col.names=c("Indicator","Geographies","Rows","First year","Last year","Missing values"))
+```
+
+The dates above describe the contents of the files. The historical analysis uses years through **2019**. Gapminder life expectancy v14 extends the series after 2019 using UN estimates and projections. The GDP report uses the purchasing-power basis of the supplied v30 workbook. [Life expectancy methodology](https://www.gapminder.org/data/documentation/gd004/)
+
+## What did a typical country look like in 2019?
+
+These summaries give each geography with an available value equal weight. The median life expectancy therefore describes the middle country in this release.
+
+```{r levels, echo=FALSE}
+levels_2019 <- do.call(rbind, lapply(seq_len(nrow(workbooks)), function(i) {
+  k <- workbooks$indicator[i]
+  x <- tables[[k]]
+  v <- x[[k]][x$year == 2019 & is.finite(x[[k]])]
+  data.frame(Indicator=k, Unit=workbooks$units[i], N=length(v),
+             Minimum=min(v), Median=median(v), Maximum=max(v))
+}))
+knitr::kable(levels_2019, digits=2, format.args=list(big.mark=",", scientific=FALSE))
+```
+
+## Trace a value across workbooks
+
+Use the UK in 2019 to check the join. Open each source sheet and find the row with geography code **gbr** and year **2019**. The table below uses that pair of keys to retrieve the three values.
+
+```{r trace, echo=FALSE}
+knitr::kable(panel[panel$geo == "gbr" & panel$year == 2019, ], digits=2)
+```
+
+For the workshop data-access demonstration, compare an agent reading the workbook rows with a researcher running the import locally and supplying only the coverage table. Inspect which values appear in the tool result in each case.
