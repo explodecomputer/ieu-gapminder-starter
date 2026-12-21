@@ -71,18 +71,22 @@ animate <- function(p) {
 }
 ```
 
-Each bubble is a country. Its horizontal position shows GDP per capita and its vertical position shows life expectancy. The bubble's **area** is proportional to population. GDP is on a log scale, so each gridline step is a multiplicative change in income. Use the slider to compare years from `r min(chart$year)` to `r last_year`, or press **Play** to animate the change. Hover over a bubble to see the country's values.
+Each bubble is a country, coloured by region. Its horizontal position shows GDP per capita and its vertical position shows life expectancy. The bubble's **area** is proportional to population. GDP is on a log scale, so each gridline step is a multiplicative change in income. Use the slider to compare years from `r min(chart$year)` to `r last_year`, or press **Play** to animate the change. Hover over a bubble to see the country's values.
 
 ## All countries
 
 ```{r all-countries, fig.width=9.5, fig.height=6.5}
+region_cols <- c(Africa = "#e8b100", Americas = "#2ca02c",
+                 Asia = "#e03131", Europe = "#257de0")
 plot_ly(chart, x = ~gdp_pc, y = ~life_exp,
+        color = ~region, colors = region_cols,
         frame = ~year, ids = ~geo, text = ~hover, hoverinfo = "text",
         type = "scatter", mode = "markers",
         marker = list(size = ~population, sizemode = "area", sizeref = bubble(70),
-                      sizemin = 2, color = blue, opacity = 0.7,
+                      sizemin = 2, opacity = 0.7,
                       line = list(width = 1, color = "#ffffff"))) |>
-  layout(xaxis = x_axis, yaxis = y_axis, font = font, showlegend = FALSE,
+  layout(xaxis = x_axis, yaxis = y_axis, font = font, showlegend = TRUE,
+         legend = list(title = list(text = "Region")),
          plot_bgcolor = "#ffffff", paper_bgcolor = "#ffffff",
          margin = list(t = 20)) |>
   animate()
